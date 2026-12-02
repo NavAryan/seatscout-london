@@ -1,0 +1,42 @@
+{
+  "name": "seatscout-london",
+  "version": "1.0.0",
+  "description": "London bus arrivals and seating insights",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.86.0",
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@playwright/test": "^1.65.2",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "private": true
+}

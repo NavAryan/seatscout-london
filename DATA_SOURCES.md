@@ -1,0 +1,18 @@
+# Data sources and limits
+
+TfL Unified API responses inspected on 2 December 2026.
+
+| Endpoint | Verified use |
+| --- | --- |
+| `/StopPoint?lat=…&lon=…&stopTypes=NaptanPublicBusCoachTram&radius=650&useStopPointHierarchy=false` | Individual stops, coordinates, distance, stop letter and route IDs |
+| `/StopPoint/Search/Charing%20Cross?modes=bus` | Named candidates with coordinates and IDs. Search can include station hubs, which the app filters out. |
+| `/StopPoint/490013766H/Arrivals` | Arrival prediction ID, stop, route, mode, expected arrival, direction, optional registration and destination. Destination NaPTAN ID was empty in observed records. |
+| `/Line/24/Route` | A line object with route sections, origins, destinations and directions |
+| `/Line/24/Route/Sequence/{inbound,outbound}` | Directional stop sequences and stop coordinates |
+| `/Line/24/Disruption` | A disruption array. The inspected route returned an empty array. |
+
+Transport prediction fields do not provide individual seat states, exact current occupancy or a verified GPS position. Generic TfL crowding objects in inspected responses were empty. We use the official TfL attribution and keep TfL branding separate. [TfL Unified API](https://api.tfl.gov.uk/swagger/ui/index.html) · [TfL open data terms](https://tfl.gov.uk/info-for/open-data-users/)
+
+Passenger reports can be delayed, sparse, biased or contradictory. Passenger-reported and estimated occupancy describe aggregates. Empty input, expired reports or major disagreement produce an unknown result. Demo fixtures are synthetic and use dedicated local storage. There is no live sensor or operator feed.
+
+The map uses Leaflet with OpenStreetMap Standard tiles, rendered on demand with attribution. Beside route details, the overlay illustrates the order of known stops. Keep bulk downloads and offline tile caching disabled. For public traffic at scale, select a contracted tile provider or self-host. [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
