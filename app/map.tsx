@@ -8,12 +8,14 @@ export default function BusMap({
   pick,
   location,
   path = [],
+  fallbackCentre,
 }: {
   stops: Stop[]
   selected?: Stop
   pick: (stop: Stop) => void
   location?: Point
   path?: Point[]
+  fallbackCentre?: Point
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
@@ -25,7 +27,7 @@ export default function BusMap({
     void import('leaflet')
       .then((L) => {
         if (disposed) return
-        const centre = selected ?? location ?? stops[0] ?? { lat: 51.5078, lon: -0.1283 }
+        const centre = selected ?? location ?? stops[0] ?? fallbackCentre ?? { lat: 51.5078, lon: -0.1283 }
         const map = L.map(element, { scrollWheelZoom: false }).setView([centre.lat, centre.lon], 15)
         cleanup = () => map.remove()
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -67,7 +69,7 @@ export default function BusMap({
       disposed = true
       cleanup()
     }
-  }, [stops, selected, pick, location, path])
+  }, [stops, selected, pick, location, path, fallbackCentre])
   return (
     <>
       <div className="map" ref={ref} aria-label="Map of bus stops" />

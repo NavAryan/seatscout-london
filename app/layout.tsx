@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from 'next'
 import 'leaflet/dist/leaflet.css'
 import './style.css'
 export const metadata: Metadata = {
-  title: 'SeatScout London | Find your seat before you travel',
-  description: 'London bus arrivals and seating insights.',
+  title: 'SeatScout | Find your seat before you travel',
+  description: 'Bus arrivals and seating insights for London, Coventry and Birmingham.',
   manifest: '/manifest.webmanifest',
   icons: { icon: '/icon-192.png', apple: '/icon-192.png' },
   appleWebApp: { capable: true, title: 'SeatScout' },

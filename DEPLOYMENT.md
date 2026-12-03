@@ -8,3 +8,7 @@
 6. Open the Vercel HTTPS link, switch to live, choose a stop and check arrival timestamps. After configuring Supabase, submit a genuine passenger observation and confirm it appears, confirm that a duplicate is rejected, and check the retention schedule. Install with Safari **Share → Add to Home Screen**.
 
 For continuous integration, allow GitHub Actions on the repository. The included workflow installs Chromium, builds the app and runs mobile browser checks without provider credentials.
+
+## West Midlands
+
+Coventry and Birmingham stop search works without credentials. To enable in-app TfWM arrivals, register at the [TfWM developer portal](https://api-portal.tfwm.org.uk/), add `TFWM_APP_ID` and `TFWM_APP_KEY` as server-only variables, redeploy, and smoke-test each city before relying on the live feed. These credentials are separate from TfL. Compare a real stop-arrival response with the adapter before advertising live arrivals.

@@ -18,8 +18,8 @@ export default function Privacy() {
       </p>
       <p>
         Use Clear local data in Profile to remove local preferences and history. Delete the SeatScout website
-        data in your browser to remove its anonymous session cookie. OpenStreetMap, TfL, and external walking
-        directions are separate services with their own privacy terms.
+        data in your browser to remove its anonymous session cookie. OpenStreetMap, TfL, TfWM, and external
+        walking directions are separate services with their own privacy terms.
       </p>
     </main>
   )

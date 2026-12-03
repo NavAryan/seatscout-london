@@ -16,3 +16,9 @@ Transport prediction fields do not provide individual seat states, exact current
 Passenger reports can be delayed, sparse, biased or contradictory. Passenger-reported and estimated occupancy describe aggregates. Empty input, expired reports or major disagreement produce an unknown result. Demo fixtures are synthetic and use dedicated local storage. There is no live sensor or operator feed.
 
 The map uses Leaflet with OpenStreetMap Standard tiles, rendered on demand with attribution. Beside route details, the overlay illustrates the order of known stops. Keep bulk downloads and offline tile caching disabled. For public traffic at scale, select a contracted tile provider or self-host. [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+
+## Coventry and Birmingham
+
+The checked-in stop directory uses active `BCT` and `BCS` records in the [Department for Transport NaPTAN area 430 CSV](https://naptan.api.dft.gov.uk/v1/access-nodes?atcoAreaCodes=430&dataFormat=csv), captured on 3 December 2026 and filtered by the source's Coventry and Birmingham town fields. Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). The file is a dated snapshot. Search and nearby results do not establish a route or departure.
+
+The [TfWM developer portal](https://api-portal.tfwm.org.uk/docs) documents real-time stop arrivals and requires an app ID and key. SeatScout uses only HTTPS for credentials. The uncredentialed request returned HTTP 403. Authenticated payloads have not yet been verified, and the adapter rejects data that does not match its expected schema. Coventry and Birmingham show the real stop directory, link to the [official TfWM journey planner](https://journeyplanner.tfwm.org.uk/), and keep synthetic demo journeys in a separate mode.

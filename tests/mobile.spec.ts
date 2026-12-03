@@ -106,3 +106,27 @@ test('PWA displays the offline fallback after installation', async ({ page, cont
   await page.reload()
   await expect(page.getByRole('heading', { name: 'You’re offline' })).toBeVisible()
 })
+
+test('switches cities and browses real West Midlands stops without simulating live arrivals', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const picker = page.getByRole('combobox', { name: 'City' })
+  await picker.selectOption('coventry')
+  await expect(page.getByText('COVENTRY BUS COMPANION')).toBeVisible()
+  await expect(page.getByText('Demo recommendation')).toBeVisible()
+  await page.getByRole('button', { name: 'Browse real stops' }).click()
+  await page.getByRole('textbox', { name: 'Search for a bus stop' }).fill('Pool Meadow')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Search results' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Pool Meadow Bus Station/ }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Check departures with TfWM' })).toBeVisible()
+  await expect(page.getByText('Demo recommendation')).toHaveCount(0)
+  await picker.selectOption('birmingham')
+  await expect(page.getByText('BIRMINGHAM BUS COMPANION')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Pool Meadow Bus Station/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Check departures with TfWM' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  )
+})

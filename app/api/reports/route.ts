@@ -6,6 +6,7 @@ import { allow, clientKey } from '../../../lib/http'
 import { capture } from '../../../lib/telemetry'
 import { level, observation, predict } from '../../../lib/model'
 import { token, transport } from '../../../lib/tfl'
+import { isMidlandsStop } from '../../../lib/cities'
 import type { Bus } from '../../../lib/model'
 
 const write = z.object({
@@ -17,6 +18,8 @@ const write = z.object({
   onboard: z.boolean().optional(),
 })
 const records = z.record(z.string(), z.array(observation))
+const reportVehicle = (stop: string, vehicle?: string) =>
+  vehicle && isMidlandsStop(stop) ? 'tfwm:' + vehicle : vehicle
 const canReport = () => Boolean(process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32)
 export async function GET(req: Request) {
   if (!databaseConfigured() || process.env.APP_MODE === 'demo')
@@ -30,7 +33,13 @@ export async function GET(req: Request) {
     const result = await transport({ action: 'arrivals', stop: stop.data })
     const targets = (result.data as Bus[])
       .slice(0, 60)
-      .map(({ id, route, vehicle, direction }) => ({ id, route, vehicle, direction }))
+      .filter((bus) => bus.stopId === stop.data)
+      .map(({ id, route, vehicle, direction, stopId }) => ({
+        id,
+        route,
+        vehicle: reportVehicle(stopId, vehicle),
+        direction,
+      }))
     const reports = records.parse(await rpc('recent_occupancy', { target_stop: stop.data, targets }))
     if (!result.stale)
       capture(
@@ -83,7 +92,10 @@ export async function POST(req: Request) {
   try {
     const result = await transport({ action: 'arrivals', stop: input.data.stop })
     const bus = (result.data as Bus[]).find(
-      (candidate) => candidate.id === input.data.bus && candidate.eta >= Date.now() - 30_000,
+      (candidate) =>
+        candidate.id === input.data.bus &&
+        candidate.stopId === input.data.stop &&
+        candidate.eta >= Date.now() - 30_000,
     )
     if (!bus || result.stale)
       return Response.json(
@@ -104,7 +116,7 @@ export async function POST(req: Request) {
       route_key: bus.route,
       stop_key: bus.stopId,
       arrival_key: bus.id,
-      vehicle_key: bus.vehicle ?? null,
+      vehicle_key: reportVehicle(bus.stopId, bus.vehicle) ?? null,
       direction_key: bus.direction ?? null,
       seat_level: input.data.level,
       upper_level: input.data.upper ?? null,

@@ -1011,3 +1011,30 @@ small {
   color: #83192c;
   background: #fce3e7;
 }
+
+.city-picker {
+  min-height: 44px;
+  max-width: 128px;
+  color: var(--text);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+@media (max-width: 450px) {
+  .header-right {
+    gap: 6px;
+  }
+  .header-right .avatar,
+  .header-right .status {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .city-picker {
+    padding-inline: 4px;
+    max-width: 105px;
+  }
+}

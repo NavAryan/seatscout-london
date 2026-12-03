@@ -25,7 +25,9 @@ import {
   UserRound,
 } from 'lucide-react'
 import dynamic from 'next/dynamic'
-import { demoArrivals, demoObservations, demoStops } from '../lib/demo'
+import { cities, cityIds, midlandsDepartures } from '../lib/cities'
+import type { City } from '../lib/cities'
+import { demoArrivals, demoObservations, demoStopsByCity } from '../lib/demo'
 import { expiry, labels, minutes, predict, recommend, reportLabels } from '../lib/model'
 import type { Bus, Observation, Occupancy, Preference, Stop } from '../lib/model'
 
@@ -45,7 +47,6 @@ type Location = { lat: number; lon: number }
 type RouteStop = { id: string; name: string; lat: number; lon: number }
 type Payload<T> = { data: T; updatedAt: number; stale: boolean }
 const defaults: Preferences = { recommendation: 'Balanced', dark: false, lower: false, accessibility: true }
-const centre = { lat: 51.508, lon: -0.128 }
 const noPath: RouteStop[] = []
 const walking = (stop: Stop) =>
   `https://www.google.com/maps/dir/?api=1&destination=${stop.lat},${stop.lon}&travelmode=walking`
@@ -129,7 +130,44 @@ function Deck({ bus, lower, verified }: { bus: Bus; lower: boolean; verified?: V
     </div>
   )
 }
-export default function Dashboard({ initialMode }: { initialMode: Mode }) {
+export default function Dashboard({
+  initialMode,
+  midlandsLive,
+}: {
+  initialMode: Mode
+  midlandsLive: boolean
+}) {
+  const [city, setCity] = useState<City>('london')
+  const [selectedMode, setSelectedMode] = useState(initialMode)
+  return (
+    <CityDashboard
+      key={city}
+      city={city}
+      onCityChange={setCity}
+      initialMode={selectedMode}
+      onModeChange={setSelectedMode}
+      midlandsLive={midlandsLive}
+    />
+  )
+}
+
+function CityDashboard({
+  city,
+  onCityChange,
+  initialMode,
+  onModeChange,
+  midlandsLive,
+}: {
+  city: City
+  onCityChange: (city: City) => void
+  initialMode: Mode
+  onModeChange: (mode: Mode) => void
+  midlandsLive: boolean
+}) {
+  const { centre, name: cityName, provider } = cities[city]
+  const regionalOffline = city !== 'london' && !midlandsLive
+  const demoStops = demoStopsByCity[city]
+  const storageSuffix = city === 'london' ? '' : ':' + city
   const [mode, setMode] = useState<Mode>(initialMode)
   const [tab, setTab] = useState<Tab>('Home')
   const [query, setQuery] = useState('')
@@ -173,9 +211,9 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
       const time = Date.now()
       setNow(time)
       setLastDemo(time)
-      setRecent(load('recent', []))
+      setRecent(load('recent' + storageSuffix, []))
       setPrefs(load('prefs', defaults))
-      setFavourites(load('favourites', []))
+      setFavourites(load('favourites' + storageSuffix, []))
       setLocalReports(load('reports', {}))
       setOnline(navigator.onLine)
     }, 0)
@@ -191,7 +229,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
       window.removeEventListener('online', status)
       window.removeEventListener('offline', status)
     }
-  }, [])
+  }, [storageSuffix])
   useEffect(() => {
     if (mode !== 'live') return
     const ctl = new AbortController()
@@ -201,8 +239,8 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
     }, 0)
     const coordinates = location ?? centre
     const params: Record<string, string> = searched
-      ? { action: 'search', q: searched }
-      : { action: 'nearby', lat: String(coordinates.lat), lon: String(coordinates.lon) }
+      ? { action: 'search', q: searched, city }
+      : { action: 'nearby', lat: String(coordinates.lat), lon: String(coordinates.lon), city }
     void fetchData<Stop[]>(params, ctl.signal)
       .then(({ data, stale }) => {
         setStops(data)
@@ -220,10 +258,10 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
       clearTimeout(waiting)
       ctl.abort()
     }
-  }, [mode, searched, location, searchVersion])
+  }, [mode, searched, location, searchVersion, centre, city])
   const stopId = stop?.id
   useEffect(() => {
-    if (mode !== 'live' || !stopId) return
+    if (mode !== 'live' || !stopId || regionalOffline) return
     const ctl = new AbortController()
     let running = false
     const reload = async () => {
@@ -232,7 +270,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
       setLoading(true)
       setError('')
       try {
-        const data = await fetchData<Bus[]>({ action: 'arrivals', stop: stopId }, ctl.signal)
+        const data = await fetchData<Bus[]>({ action: 'arrivals', stop: stopId, city }, ctl.signal)
         if (ctl.signal.aborted) return
         setLive(data)
         const cached = load<Record<string, Payload<Bus[]>>>('arrival-cache', {})
@@ -277,12 +315,12 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
       clearInterval(timer)
       ctl.abort()
     }
-  }, [mode, stopId, refresh])
+  }, [mode, stopId, refresh, city, regionalOffline])
   useEffect(() => {
     if (mode !== 'live' || !detail) return
     const ctl = new AbortController()
     const bus = detail
-    const params = { line: bus.route }
+    const params = { line: bus.route, city }
     void fetchData<
       { routeSections: { direction: string; originationName: string; destinationName: string }[] }[]
     >({ action: 'route', ...params }, ctl.signal)
@@ -311,7 +349,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
         })
         .catch(() => {})
     return () => ctl.abort()
-  }, [detail, mode])
+  }, [detail, mode, city])
 
   const pick = useCallback(
     (next: Stop) => {
@@ -336,6 +374,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
   }
   function switchMode(next: Mode) {
     setMode(next)
+    onModeChange(next)
     setSearched('')
     setQuery('')
     setError('')
@@ -367,7 +406,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
     }
     const history = [term, ...recent.filter((item) => item !== term)].slice(0, 5)
     setRecent(history)
-    save('recent', history)
+    save('recent' + storageSuffix, history)
     if (mode === 'demo') {
       const matches = demoStops.filter((item) =>
         `${item.name} ${item.id} ${item.routes.join(' ')}`.toLowerCase().includes(term.toLowerCase()),
@@ -388,6 +427,12 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
         const point = {
           lat: Number(position.coords.latitude.toFixed(3)),
           lon: Number(position.coords.longitude.toFixed(3)),
+        }
+        if (Math.hypot(point.lat - centre.lat, (point.lon - centre.lon) * 0.62) > 0.16) {
+          setLocationError(
+            'Your location is outside ' + cityName + '. Choose your city or search for a stop.',
+          )
+          return
         }
         setLocation(point)
         setSearched('')
@@ -410,7 +455,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
       ? favourites.filter((entry) => entry.key !== item.key)
       : [...favourites, item]
     setFavourites(list)
-    save('favourites', list)
+    save('favourites' + storageSuffix, list)
   }
   function openDetail(bus: Bus) {
     setSequence([])
@@ -589,11 +634,21 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
             <span className="brand-icon">
               <BusFront size={24} />
             </span>
-            <span>
-              SeatScout<span className="brand-city"> LONDON</span>
-            </span>
+            <span>SeatScout</span>
           </button>
           <div className="header-right">
+            <select
+              className="city-picker"
+              aria-label="City"
+              value={city}
+              onChange={(event) => onCityChange(event.target.value as City)}
+            >
+              {cityIds.map((id) => (
+                <option value={id} key={id}>
+                  {cities[id].name}
+                </option>
+              ))}
+            </select>
             <span className={'status ' + (mode === 'demo' ? 'demo-status' : 'live-status')}>
               <i />
               {!online
@@ -603,10 +658,12 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
                   : stale
                     ? 'Cached transport'
                     : error
-                      ? 'TfL unavailable'
+                      ? provider + ' unavailable'
                       : live
-                        ? 'TfL transport'
-                        : 'TfL mode'}
+                        ? provider + ' transport'
+                        : regionalOffline
+                          ? 'Stop directory'
+                          : provider + ' mode'}
             </span>
             <button className="avatar" aria-label="Open profile" onClick={() => navigate('Profile')}>
               <UserRound size={18} />
@@ -631,7 +688,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
               </div>
               <div className="hero-content">
                 <span className="hero-kicker">
-                  <span /> LONDON BUS COMPANION
+                  <span /> {cityName.toUpperCase()} BUS COMPANION
                 </span>
                 <h1>
                   Find your seat
@@ -670,8 +727,8 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
                         ? 'Location enabled · sample stops'
                         : 'Approximate location enabled'
                       : mode === 'demo'
-                        ? 'Central London · Demo area'
-                        : 'Central London · Default area'}
+                        ? 'Central ' + cityName + ' · Demo area'
+                        : 'Central ' + cityName + ' · Default area'}
                   </span>
                 </div>
                 {locationError && (
@@ -700,20 +757,26 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
                 <strong>
                   {mode === 'demo'
                     ? 'You’re exploring demonstration mode'
-                    : connected
-                      ? 'TfL arrivals · Occupancy database connected'
-                      : 'TfL arrivals · Occupancy database unavailable'}
+                    : regionalOffline
+                      ? 'Real stops · Live arrivals unavailable in SeatScout'
+                      : provider +
+                        (connected
+                          ? ' arrivals · Occupancy database connected'
+                          : ' arrivals · Occupancy database unavailable')}
                 </strong>
                 <p>
                   {mode === 'demo'
                     ? 'Sample arrivals and seating reports are used throughout this view.'
-                    : stale
-                      ? 'Cached data is labelled below. Refresh to check for current arrivals.'
-                      : 'TfL provides transport data. Seating is based on available observations.'}
+                    : regionalOffline
+                      ? 'Browse real stops here and check departure times with TfWM.'
+                      : stale
+                        ? 'Cached data is labelled below. Refresh to check for current arrivals.'
+                        : provider + ' provides transport data. Seating is based on available observations.'}
                 </p>
               </div>
               <button className="text-button" onClick={() => switchMode(mode === 'demo' ? 'live' : 'demo')}>
-                {mode === 'demo' ? 'Switch to live' : 'Open demo'} <ArrowRight size={16} />
+                {mode === 'demo' ? (regionalOffline ? 'Browse real stops' : 'Switch to live') : 'Open demo'}{' '}
+                <ArrowRight size={16} />
               </button>
             </div>
             {(!online || error) && (
@@ -741,7 +804,12 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
                 <div className="section-line">
                   <div>
                     <span className="eyebrow">
-                      <Radio size={14} /> {mode === 'demo' ? 'DEMO DEPARTURES' : 'TFL DEPARTURES'}
+                      <Radio size={14} />{' '}
+                      {mode === 'demo'
+                        ? 'DEMO DEPARTURES'
+                        : regionalOffline
+                          ? 'STOP INFORMATION'
+                          : provider.toUpperCase() + ' DEPARTURES'}
                     </span>
                     <h2>Approaching buses</h2>
                     <p className="muted at-stop">
@@ -828,9 +896,15 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
                       Loading arrivals…
                     </p>
                   )}
-                  {!loading && buses.length === 0 && (
-                    <p className="muted">No arrivals are available for this stop.</p>
-                  )}
+                  {!loading &&
+                    buses.length === 0 &&
+                    (regionalOffline && mode === 'live' ? (
+                      <a className="text-button" href={midlandsDepartures} target="_blank" rel="noreferrer">
+                        Check departures with TfWM <ArrowUpRight size={16} />
+                      </a>
+                    ) : (
+                      <p className="muted">No arrivals are available for this stop.</p>
+                    ))}
                 </div>
               </section>
             </div>
@@ -987,13 +1061,20 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
             <h1>Bus map</h1>
             <p className="muted">
               {mode === 'demo'
-                ? 'Demonstration stops in central London.'
+                ? 'Demonstration stops in central ' + cityName + '.'
                 : 'Nearby bus stops and selected departure information.'}
             </p>
             <div className="dashboard-grid">
               {renderStops()}
               <div className="panel">
-                <BusMap stops={stops} selected={stop} pick={pick} location={location} path={noPath} />
+                <BusMap
+                  stops={stops}
+                  selected={stop}
+                  pick={pick}
+                  location={location}
+                  path={noPath}
+                  fallbackCentre={centre}
+                />
                 <h2>{stop?.name ?? 'Select a stop'}</h2>
                 {buses.slice(0, 4).map(renderBus)}
               </div>
@@ -1214,7 +1295,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
               </label>
               {prefs.accessibility && (
                 <p className="muted">
-                  Priority seats are marked in demo layouts. Consult TfL for current vehicle and stop
+                  Priority seats are marked in demo layouts. Consult {provider} for current vehicle and stop
                   accessibility.
                 </p>
               )}
@@ -1224,7 +1305,7 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
               </button>
               {locationError && <p role="status">{locationError}</p>}
               <button className="chip" onClick={() => switchMode(mode === 'demo' ? 'live' : 'demo')}>
-                {mode === 'demo' ? 'Switch to live' : 'Open demo'}
+                {mode === 'demo' ? (regionalOffline ? 'Browse real stops' : 'Switch to live') : 'Open demo'}
               </button>
               <button
                 className="chip"
@@ -1252,7 +1333,11 @@ export default function Dashboard({ initialMode }: { initialMode: Mode }) {
           </section>
         )}
         <footer className="footer">
-          <Info size={15} /> Transport data provided by Transport for London. SeatScout London is independent.
+          <Info size={15} />{' '}
+          {city === 'london'
+            ? 'Transport data provided by Transport for London.'
+            : 'Bus stop data from the Department for Transport (NaPTAN), under the Open Government Licence.'}{' '}
+          SeatScout is independent.
           <span>Times shown in London time.</span>
         </footer>
       </main>

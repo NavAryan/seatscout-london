@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import type { Bus, Stop } from './model'
+import { isMidlandsStop } from './cities'
+import { midlandsFeedConfigured } from './midlands-config'
 
 const stopPoint = z.object({
   naptanId: z.string().optional(),
@@ -48,7 +50,7 @@ type Request = z.infer<typeof request>
 type Cached = { data: unknown; updatedAt: number; stale: boolean }
 const cache = new Map<string, Cached>()
 const pending = new Map<string, Promise<Cached>>()
-let retryAt = 0
+const retryAt = new Map<string, number>()
 
 export function parseArrivals(raw: unknown): Bus[] {
   const list = arrivals.parse(raw)
@@ -160,9 +162,15 @@ function parse(input: Request, data: unknown) {
   }
 }
 
-export async function transport(input: Request): Promise<Cached> {
+export async function transport(
+  input: Request,
+  westMidlands = input.action === 'arrivals' && isMidlandsStop(input.stop),
+): Promise<Cached> {
+  if (westMidlands && !midlandsFeedConfigured()) throw new Error('TfWM credentials are not configured')
+  if (input.action === 'arrivals' && westMidlands !== isMidlandsStop(input.stop))
+    throw new Error('Stop has the wrong provider')
   const [path, params] = endpoint(input)
-  const url = new URL(path, 'https://api.tfl.gov.uk/')
+  const url = new URL(path, westMidlands ? 'https://api.tfwm.org.uk/' : 'https://api.tfl.gov.uk/')
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
   const cacheKey = url.href
   const old = cache.get(cacheKey)
@@ -171,11 +179,20 @@ export async function transport(input: Request): Promise<Cached> {
   if (old && age < (arrivalQuery ? 15_000 : 120_000)) return old
   const ongoing = pending.get(cacheKey)
   if (ongoing) return ongoing
-  if (process.env.TFL_APP_KEY) url.searchParams.set('app_key', process.env.TFL_APP_KEY)
+  if (westMidlands) {
+    url.searchParams.set('app_id', process.env.TFWM_APP_ID!)
+    url.searchParams.set('app_key', process.env.TFWM_APP_KEY!)
+    url.searchParams.set('formatter', 'json')
+  } else if (process.env.TFL_APP_KEY) url.searchParams.set('app_key', process.env.TFL_APP_KEY)
   const task = (async () => {
-    for (let attempt = 0; attempt < 2 && Date.now() >= retryAt; attempt++) {
+    for (let attempt = 0; attempt < 2 && Date.now() >= (retryAt.get(url.host) ?? 0); attempt++) {
       try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(3500), cache: 'no-store' })
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(3500),
+          cache: 'no-store',
+          redirect: 'error',
+          headers: { Accept: 'application/json' },
+        })
         if (response.ok) {
           const value = { data: parse(input, await response.json()), updatedAt: Date.now(), stale: false }
           if (cache.size >= 400) cache.delete(cache.keys().next().value!)
@@ -185,7 +202,10 @@ export async function transport(input: Request): Promise<Cached> {
         if (response.status === 429) {
           const header = response.headers.get('retry-after') ?? ''
           const wait = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
-          retryAt = Date.now() + Math.min(300_000, Math.max(1000, Number.isFinite(wait) ? wait : 30_000))
+          retryAt.set(
+            url.host,
+            Date.now() + Math.min(300_000, Math.max(1000, Number.isFinite(wait) ? wait : 30_000)),
+          )
           break
         }
         if (response.status < 500) break
@@ -195,7 +215,7 @@ export async function transport(input: Request): Promise<Cached> {
       if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 220))
     }
     if (old && age < (arrivalQuery ? 120_000 : 900_000)) return { ...old, stale: true }
-    throw new Error('TfL data unavailable')
+    throw new Error(westMidlands ? 'TfWM data unavailable' : 'TfL data unavailable')
   })()
   pending.set(cacheKey, task)
   try {
