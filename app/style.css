@@ -1038,3 +1038,171 @@ small {
     max-width: 105px;
   }
 }
+
+.board-header {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.board-heading,
+.board-location,
+.board-city {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.board-heading h1 {
+  margin: 0;
+  font-size: clamp(1.65rem, 5vw, 2.45rem);
+}
+.board-city {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.board-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.board-search .search {
+  border: 1px solid var(--border);
+  max-width: none;
+}
+.board-search .notice {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.board-location button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--paper);
+  font-weight: 750;
+}
+.board-location > span {
+  display: none;
+}
+.departure-grid {
+  grid-template-columns: minmax(0, 1.55fr) minmax(240px, 0.83fr);
+}
+.departure-card {
+  border-bottom: 1px solid var(--border);
+}
+.departure-card:last-child {
+  border-bottom: 0;
+}
+.departure-card .arrival {
+  border: 0;
+}
+.arrival-time > strong {
+  font-size: 1.3rem;
+  letter-spacing: -0.04em;
+}
+.quick-report {
+  margin: -4px 0 4px 52px;
+  min-height: 44px;
+}
+.board-filters summary {
+  padding: 10px 0;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 650;
+}
+.journey-panel {
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.journey-destination {
+  display: grid;
+  gap: 5px;
+  font-weight: 650;
+}
+.journey-destination select {
+  min-height: 44px;
+  color: var(--text);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 6px;
+  width: 100%;
+}
+.journey-actions,
+.journey-options,
+.journey-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.journey-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.journey-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.journey-comparison article {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  padding: 10px;
+  border-radius: 10px;
+}
+.journey-comparison article p {
+  margin: 0.4em 0;
+  font-size: 0.83rem;
+}
+.journey-comparison svg {
+  vertical-align: text-bottom;
+}
+.journey-feedback p {
+  margin: 0;
+}
+.quick-dialog {
+  color: var(--text);
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  width: min(440px, calc(100% - 28px));
+  padding: 18px;
+}
+.quick-dialog::backdrop {
+  background: #101b2caa;
+}
+.quick-dialog h2 {
+  margin-top: 0;
+}
+.quick-choices {
+  display: grid;
+  gap: 8px;
+}
+@media (max-width: 750px) {
+  .departure-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .departure-grid .departures {
+    grid-row: auto;
+  }
+  .board-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-location button {
+    border: none;
+    background: transparent;
+    padding-inline: 0;
+  }
+}

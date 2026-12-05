@@ -1,6 +1,6 @@
 # SeatScout London
 
-**Find your seat before you travel.** See expected London bus arrivals and browse real stops in Coventry and Birmingham and the seating evidence available for those services. SeatScout is an independent application using Transport for London open data.
+**Find your seat before you travel.** Compare London bus departures and seating evidence, or browse official stops in Coventry and Birmingham. SeatScout is an independent application using Transport for London open data.
 
 [Deployment from iPhone](DEPLOYMENT.md) · [Data sources](DATA_SOURCES.md) · [Test record](TESTING.md) · [Architecture](ARCHITECTURE.md)
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. The default opens the demonstration with working reports, a stop map, a recommendation and local favourites. Select **Switch to live** to query TfL. Live departures work independently of Supabase when TfL accepts the request. Use [the environment template](.env.example) for the optional integrations.
+Open http://localhost:3000. The default opens the live departure board. Select **Open demo** for sample arrivals, reports and journey comparisons. Live departures work independently of Supabase when TfL accepts the request. Use [the environment template](.env.example) for the optional integrations.
 
 ## Build and verify
 

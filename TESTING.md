@@ -21,3 +21,7 @@ The initial production build exposed a TypeScript CLI incompatibility under the 
 ## 3 December 2026
 
 Coventry and Birmingham expansion verified with lint, type checking, a production build, 22 Vitest checks, and 10 Playwright runs across the iPhone 13 and 320px profiles. Tests cover the real NaPTAN stop search, city isolation, the missing-credentials fallback, and a mocked TfWM request. The authenticated TfWM feed remains unverified.
+
+## 5 December 2026
+
+Lint, type checking and the production build passed. Vitest passed 26 tests, including route branch confirmation, downstream ETA matching, report freshness, verified historical thresholding and duplicate feedback handling. Playwright passed 14 tests on iPhone and 320px profiles, including two-tap reporting, saved comparisons, downstream estimates and opt-in foreground alerts.

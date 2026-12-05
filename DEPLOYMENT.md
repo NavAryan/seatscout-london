@@ -12,3 +12,9 @@ For continuous integration, allow GitHub Actions on the repository. The included
 ## West Midlands
 
 Coventry and Birmingham stop search works without credentials. To enable in-app TfWM arrivals, register at the [TfWM developer portal](https://api-portal.tfwm.org.uk/), add `TFWM_APP_ID` and `TFWM_APP_KEY` as server-only variables, redeploy, and smoke-test each city before relying on the live feed. These credentials are separate from TfL. Compare a real stop-arrival response with the adapter before advertising live arrivals.
+
+## Journey pilot
+
+Apply `supabase/migrations/202612050001_journey_evidence.sql` before releasing journey feedback or historical seating patterns. Existing live reporting continues if the new RPCs are unavailable. The password-protected analytics view shows pilot replies by city across all routes. Alerts are opt-in and shown on the saved journey board while SeatScout is open.
+
+Use a verified corridor and invite riders to tap **I’ve finished this journey** and respond. No historical claim appears without verified paired observations. Connecting an operator source needs a separate agreement and an authenticated ingestion adapter.

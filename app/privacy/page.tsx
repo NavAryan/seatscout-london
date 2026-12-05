@@ -21,6 +21,10 @@ export default function Privacy() {
         data in your browser to remove its anonymous session cookie. OpenStreetMap, TfL, TfWM, and external
         walking directions are separate services with their own privacy terms.
       </p>
+      <p>
+        Saved journeys and alert choices stay on your device. If you send live journey feedback, we retain
+        your city, answer and a daily pseudonymous identifier for duplicate control for up to 30 days.
+      </p>
     </main>
   )
 }

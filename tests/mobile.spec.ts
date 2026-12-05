@@ -7,7 +7,7 @@ test('demo search, mobile navigation, bus details, report and preferences', asyn
     })
   })
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Find your seat before you travel.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Departures' })).toBeVisible()
   await expect(page.getByText('You’re exploring demonstration mode')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width,
@@ -47,6 +47,7 @@ test('demo search, mobile navigation, bus details, report and preferences', asyn
   await expect(page.getByRole('heading', { name: 'Bus map' })).toBeVisible()
   await page.reload()
   await expect(page.locator('[data-theme="dark"]')).toBeVisible()
+  await page.getByText('Filter departures', { exact: true }).click()
   await expect(page.getByLabel('Recommendation preference')).toHaveValue('Fastest arrival')
 })
 
@@ -129,4 +130,90 @@ test('switches cities and browses real West Midlands stops without simulating li
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   )
+})
+
+test('uses a bus card to report in two taps and compares a saved demo journey', async ({ page }) => {
+  await page.goto('/')
+  await page
+    .getByRole('button', { name: /Report crowding on 24 to Pimlico/ })
+    .first()
+    .click()
+  const modal = page.getByRole('dialog', { name: 'Report crowding' })
+  await expect(modal).toBeVisible()
+  await modal.getByRole('button', { name: 'Some seats available', exact: true }).click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.getByText('Demo report saved on this device.')).toBeVisible()
+  await page.getByRole('button', { name: 'Plan a journey' }).click()
+  await page.getByLabel('Where are you getting off?').selectOption('sample:Pimlico')
+  await expect(page.getByText('Next departure', { exact: true })).toBeVisible()
+  await expect(page.getByText('Another departure', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Save journey', exact: true }).click()
+  await page.getByRole('button', { name: 'I’ve finished this journey' }).click()
+  await page.getByRole('button', { name: 'Yes', exact: true }).click()
+  await expect(page.getByText('Demo feedback saved on this device.')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Where are you getting off?')).toHaveValue('sample:Pimlico')
+})
+
+test('compares confirmed live destinations and opts into a foreground crowding alert', async ({ page }) => {
+  const board = {
+    id: '490013766H',
+    name: 'Charing Cross Station',
+    lat: 51.5084,
+    lon: -0.1255,
+    routes: ['139'],
+  }
+  const change = { id: '49000000A', name: 'Interchange', lat: 51.51, lon: -0.13 }
+  const end = { id: '49000000B', name: 'Destination', lat: 51.52, lon: -0.15 }
+  const time = Date.now()
+  const buses = [1, 2].map((i) => ({
+    id: 'bus' + i,
+    route: '139',
+    destination: end.name,
+    destinationId: end.id,
+    vehicle: 'vehicle' + i,
+    direction: 'outbound',
+    stopId: board.id,
+    eta: time + i * 120_000,
+  }))
+  await page.route('**/api/transport?*', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    const action = params.get('action')
+    const data =
+      action === 'sequence'
+        ? [[board, change, end]]
+        : action === 'arrivals'
+          ? params.get('stop') === end.id
+            ? buses.map((bus) => ({ ...bus, stopId: end.id, eta: bus.eta + 600_000 }))
+            : buses
+          : [board]
+    return route.fulfill({ json: { data, stale: false, updatedAt: Date.now() } })
+  })
+  await page.route('**/api/reports?*', (route) =>
+    route.fulfill({
+      json: {
+        connected: true,
+        reporting: true,
+        reports: {
+          bus1: [{ level: 3, at: time - 60000, source: 'passenger' }],
+          bus2: [{ level: 1, at: time - 60000, source: 'passenger' }],
+        },
+      },
+    }),
+  )
+  await page.route('**/api/journey?*', (route) =>
+    route.fulfill({ json: { patterns: [{ stop: change.id, samples: 7 }] } }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Switch to live' }).click()
+  await page.getByRole('button', { name: 'Plan a journey' }).click()
+  await page.getByLabel('Where are you getting off?').selectOption(end.id)
+  await expect(page.getByText('More seating reported', { exact: true })).toBeVisible()
+  await expect(page.getByText('Seating has usually improved by Interchange', { exact: false })).toBeVisible()
+  await expect(page.getByText('Arrive around', { exact: false }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Alert me while open' }).click()
+  await expect(page.getByText('Crowding alert:', { exact: false })).toBeVisible()
+  await page.getByLabel('Lower-deck reports only').check()
+  await expect(page.getByText('Lower deck: Seat availability unknown').first()).toBeVisible()
+  await expect(page.getByText('Crowding alert:', { exact: false })).toHaveCount(0)
 })

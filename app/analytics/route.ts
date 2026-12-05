@@ -65,11 +65,21 @@ export async function GET(req: Request) {
     const data = dataset.parse(
       await rpc('seatscout_analytics', { start_date: start, end_date: end, route_filter: route }),
     )
+    const feedback = await rpc('journey_feedback_summary', { start_day: start, end_day: end })
+      .then((value) =>
+        z.array(z.object({ city: z.string(), responses: z.number(), changed: z.number() })).parse(value),
+      )
+      .catch(() => [])
     const stats = telemetry(Date.parse(start), Date.parse(end) + 86_400_000, route)
     const summary = `<form><label>From<input name="start" type="date" value="${start}"></label><label>Through<input name="end" type="date" value="${end}"></label><label>Route<input name="route" maxlength="16" value="${escape(route)}"></label><label>Filter<button>Apply</button></label></form>
     <section><h2>Report quality</h2><p>Passenger reports: ${data.total} · Missing vehicle ID: ${data.missingVehicle} · Conflicting ten-minute arrival groups: ${data.conflicts}</p><p>Most recent report: ${data.newest ? escape(new Date(data.newest).toISOString()) : 'No matching reports'}</p><p>Prediction performance is unavailable until verified observations can be matched to predictions.</p></section><section><h2>Recent API and coverage samples</h2><p>Transport responses with current data: ${stats.attempts ? stats.success + ' of ' + stats.attempts : 'No samples'}. Arrival checks with seating evidence: ${stats.samples ? stats.covered + ' of ' + stats.samples : 'No samples'}.</p><p>Best-effort samples from this server instance, filtered by UTC date. Stop queries have no route assignment and appear only in the unfiltered count.</p></section>`
     return html(
       summary +
+        table(
+          'Journey pilot · all routes',
+          ['City', 'Responses', 'Changed bus'],
+          feedback.map((row) => [row.city, row.responses, row.changed]),
+        ) +
         table(
           'Crowding by route',
           ['Route', 'Reports', 'Standing or crowded'],

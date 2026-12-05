@@ -25,6 +25,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import dynamic from 'next/dynamic'
+import JourneyPlanner from './journey-planner'
 import { cities, cityIds, midlandsDepartures } from '../lib/cities'
 import type { City } from '../lib/cities'
 import { demoArrivals, demoObservations, demoStopsByCity } from '../lib/demo'
@@ -192,6 +193,9 @@ function CityDashboard({
   const [reports, setReports] = useState<Record<string, Observation[]>>({})
   const [localReports, setLocalReports] = useState<Record<string, Observation[]>>({})
   const [detail, setDetail] = useState<Bus>()
+  const [quickReport, setQuickReport] = useState<Bus>()
+  const quickDialog = useRef<HTMLDialogElement>(null)
+  const reportBusy = useRef(false)
   const [reportBus, setReportBus] = useState('')
   const [reportLevel, setReportLevel] = useState<number>()
   const [reportStatus, setReportStatus] = useState('')
@@ -205,6 +209,10 @@ function CityDashboard({
   const [description, setDescription] = useState('')
   const [disruptions, setDisruptions] = useState<string[]>([])
   const main = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const dialog = quickDialog.current
+    if (quickReport && dialog && !dialog.open) dialog.showModal()
+  }, [quickReport])
 
   useEffect(() => {
     const initial = setTimeout(() => {
@@ -243,8 +251,13 @@ function CityDashboard({
       : { action: 'nearby', lat: String(coordinates.lat), lon: String(coordinates.lon), city }
     void fetchData<Stop[]>(params, ctl.signal)
       .then(({ data, stale }) => {
-        setStops(data)
-        setStop((previous) => data.find((item) => item.id === previous?.id) ?? data[0])
+        if (ctl.signal.aborted) return
+        const saved =
+          !searched && !location ? load<Stop | undefined>('last-stop:live:' + city, undefined) : undefined
+        const nearby = saved && !data.some((item) => item.id === saved.id) ? [saved, ...data] : data
+        setStops(nearby)
+        if (searched && nearby[0]) save('last-stop:live:' + city, nearby[0])
+        setStop((previous) => nearby.find((item) => item.id === previous?.id) ?? saved ?? nearby[0])
         if (stale) setError('Stop results are cached.')
       })
       .catch((reason: Error) => {
@@ -354,6 +367,7 @@ function CityDashboard({
   const pick = useCallback(
     (next: Stop) => {
       setStop(next)
+      save('last-stop:' + mode + ':' + city, next)
       setDetail(undefined)
       if (next.id === stopId) return
       setLive(undefined)
@@ -363,7 +377,7 @@ function CityDashboard({
       setFilter('')
       setRouteFilter('')
     },
-    [stopId],
+    [stopId, mode, city],
   )
   function navigate(next: Tab) {
     setTab(next)
@@ -480,27 +494,38 @@ function CityDashboard({
     return predict(stale ? [] : (reports[bus.id] ?? []), mode, now)
   }
   const choices = buses.map((bus) => ({ bus, occupancy: occupancy(bus) }))
-  const suggested = stale ? undefined : recommend(choices, prefs.recommendation, filter, routeFilter, now)
+  const suggested =
+    stale || (mode === 'live' && (!filter || !routeFilter))
+      ? undefined
+      : recommend(choices, prefs.recommendation, filter, routeFilter, now)
   const first = choices.find(
     ({ bus }) => (!filter || bus.destination === filter) && (!routeFilter || bus.route === routeFilter),
   )
   const destinations = [...new Set(buses.map((bus) => bus.destination))]
   const routes = [...new Set(buses.map((bus) => bus.route))]
   const reportTarget = buses.find((bus) => bus.id === reportBus) ?? buses[0]
-  async function submitReport(event: React.FormEvent) {
+  function submitReport(event: React.FormEvent) {
     event.preventDefault()
-    if (!reportTarget || reportLevel === undefined || submitting) return
-    setSubmitting(true)
-    setReportStatus('')
-    const extras = {
+    if (!reportTarget || reportLevel === undefined) return
+    void saveReport(reportTarget, reportLevel, {
       upper: upper === '' ? undefined : Number(upper),
       lower: lower === '' ? undefined : Number(lower),
       onboard,
-    }
+    })
+  }
+  async function saveReport(
+    target: Bus,
+    level: number,
+    extras: Partial<Pick<Observation, 'upper' | 'lower' | 'onboard'>> = {},
+  ) {
+    if (reportBusy.current || (mode === 'live' && (!reporting || stale))) return
+    reportBusy.current = true
+    setSubmitting(true)
+    setReportStatus('')
     try {
       if (mode === 'demo') {
         const timestamp = new Date().getTime()
-        if ((localReports[reportTarget.id] ?? []).some((item) => timestamp - item.at < 5 * 60_000)) {
+        if ((localReports[target.id] ?? []).some((item) => timestamp - item.at < 5 * 60_000)) {
           setReportStatus('You already reported this demo bus recently.')
           return
         }
@@ -511,18 +536,19 @@ function CityDashboard({
         )
         const next = {
           ...active,
-          [reportTarget.id]: [{ level: reportLevel, at: timestamp, source: 'demo' as const, ...extras }],
+          [target.id]: [{ level, at: timestamp, source: 'demo' as const, ...extras }],
         }
         setLocalReports(next)
+        setNow(timestamp)
         save('reports', next)
       } else {
         const response = await fetch('/api/reports', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            stop: reportTarget.stopId,
-            bus: reportTarget.id,
-            level: reportLevel,
+            stop: target.stopId,
+            bus: target.id,
+            level,
             ...extras,
           }),
         })
@@ -534,9 +560,11 @@ function CityDashboard({
         mode === 'demo' ? 'Demo report saved on this device.' : 'Thanks. Your report was submitted.',
       )
       setReportLevel(undefined)
+      if (quickDialog.current?.open) quickDialog.current.close()
     } catch (reason) {
       setReportStatus(reason instanceof Error ? reason.message : 'Could not submit report.')
     } finally {
+      reportBusy.current = false
       setSubmitting(false)
     }
   }
@@ -547,34 +575,50 @@ function CityDashboard({
     setRefresh((value) => value + 1)
     if (mode === 'live' && !stopId) setSearchVersion((value) => value + 1)
   }
-  function renderBus(bus: Bus, index = 0) {
+  function renderBus(bus: Bus, index = 0, quick = false) {
     const result = occupancy(bus)
     return (
-      <button className="arrival" key={bus.id} onClick={() => openDetail(bus)}>
-        <span className="route-number">{bus.route}</span>
-        <span className="arrival-main">
-          <strong>{bus.destination}</strong>
-          <Badge occupancy={result} />
-          <small>
-            {result.source} ·{' '}
-            {result.confidence === 'Unavailable'
-              ? 'Confidence unavailable'
-              : result.confidence + ' confidence'}
-            {result.at !== null ? ' · ' + clock(result.at) : ''}
-          </small>
-        </span>
-        <span className="arrival-time">
-          <strong>{stale ? 'Cached' : minutes(bus.eta, now)}</strong>
-          <small>{stale ? clock(bus.eta) : bus.vehicle || 'Estimated arrival'}</small>
-        </span>
-        <ChevronRight className="arrival-chevron" size={18} />
-        {index === 0 && <span className="sr">First listed arrival</span>}
-      </button>
+      <article className="departure-card" key={bus.id}>
+        <button className="arrival" onClick={() => openDetail(bus)}>
+          <span className="route-number">{bus.route}</span>
+          <span className="arrival-main">
+            <strong>{bus.destination}</strong>
+            <Badge occupancy={result} />
+            <small>
+              {result.source} ·{' '}
+              {result.confidence === 'Unavailable'
+                ? 'Confidence unavailable'
+                : result.confidence + ' confidence'}
+              {result.at !== null ? ' · ' + clock(result.at) : ''}
+            </small>
+          </span>
+          <span className="arrival-time">
+            <strong>{stale ? 'Cached' : minutes(bus.eta, now)}</strong>
+            <small>{stale ? clock(bus.eta) : bus.vehicle || 'Estimated arrival'}</small>
+          </span>
+          <ChevronRight className="arrival-chevron" size={18} />
+          {index === 0 && <span className="sr">First listed arrival</span>}
+        </button>
+        {quick && (mode === 'demo' || (reporting && !stale)) && (
+          <button
+            className="text-button quick-report"
+            onClick={() => {
+              setReportStatus('')
+              setQuickReport(bus)
+            }}
+          >
+            <MessageSquarePlus size={15} /> Report crowding{' '}
+            <span className="sr">
+              on {bus.route} to {bus.destination}
+            </span>
+          </button>
+        )}
+      </article>
     )
   }
   function renderStops() {
     return (
-      <div className="panel stops-panel">
+      <div className="panel stops-panel" id="nearby-stops">
         <div className="section-line">
           <div>
             <span className="eyebrow">
@@ -671,31 +715,49 @@ function CityDashboard({
           </div>
         </div>
       </header>
+      <dialog
+        ref={quickDialog}
+        className="quick-dialog"
+        aria-labelledby="quick-title"
+        onClose={() => setQuickReport(undefined)}
+      >
+        {quickReport && (
+          <>
+            <h2 id="quick-title">Report crowding</h2>
+            <p>
+              Route {quickReport.route} to {quickReport.destination}
+              {mode === 'demo' ? ' · Demo' : ''}
+            </p>
+            <div className="quick-choices">
+              {reportLabels.map((label, level) => (
+                <button
+                  key={label}
+                  className="report-choice"
+                  disabled={submitting}
+                  onClick={() => void saveReport(quickReport, level)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p role="status">{reportStatus}</p>
+            <button className="chip" onClick={() => quickDialog.current?.close()}>
+              Cancel
+            </button>
+          </>
+        )}
+      </dialog>
       <main id="main" className="main" ref={main}>
         {tab === 'Home' && !detail && (
           <>
-            <section className="hero">
-              <div className="hero-art" aria-hidden="true">
-                <div className="hero-ring ring-one" />
-                <div className="hero-ring ring-two" />
-                <div className="hero-road" />
-                <div className="hero-bus">
-                  <BusFront size={110} strokeWidth={1.15} />
-                </div>
-                <div className="hero-pin">
-                  <MapPin size={23} />
-                </div>
-              </div>
-              <div className="hero-content">
-                <span className="hero-kicker">
-                  <span /> {cityName.toUpperCase()} BUS COMPANION
+            <section className="board-header">
+              <div className="board-heading">
+                <h1>Departures</h1>
+                <span className="board-city">
+                  <MapPin size={15} /> {cityName.toUpperCase()} BUS COMPANION
                 </span>
-                <h1>
-                  Find your seat
-                  <br />
-                  before you travel<span>.</span>
-                </h1>
-                <p>See which buses are coming and how likely you are to find a seat.</p>
+              </div>
+              <div className="board-search">
                 <form
                   className="search"
                   onSubmit={(event) => {
@@ -717,7 +779,7 @@ function CityDashboard({
                     <ArrowRight size={20} />
                   </button>
                 </form>
-                <div className="hero-location">
+                <div className="board-location">
                   <button onClick={locate}>
                     <LocateFixed size={16} /> Use my location
                   </button>
@@ -732,23 +794,12 @@ function CityDashboard({
                   </span>
                 </div>
                 {locationError && (
-                  <p className="location-error" role="status">
+                  <p className="notice" role="status">
                     {locationError}
                   </p>
                 )}
               </div>
             </section>
-            {recent.length > 0 && (
-              <div className="recent">
-                <Clock3 size={15} />
-                <span>Recent searches</span>
-                {recent.map((item) => (
-                  <button key={item} onClick={() => search(item)}>
-                    {item}
-                  </button>
-                ))}
-              </div>
-            )}
             <div className="data-banner">
               <span className="data-icon">
                 {mode === 'demo' ? <FlaskConical size={19} /> : <Radio size={19} />}
@@ -785,21 +836,7 @@ function CityDashboard({
                 {error}
               </p>
             )}
-            <div className="dashboard-grid">
-              <div>
-                {renderStops()}
-                {favourites.length > 0 && (
-                  <div className="panel small-panel">
-                    <h2>Favourites</h2>
-                    {favourites.slice(0, 4).map((item) => (
-                      <button key={item.key} className="chip" onClick={() => navigate('Favourites')}>
-                        <Heart size={14} />
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+            <div className="dashboard-grid departure-grid">
               <section className="panel departures">
                 <div className="section-line">
                   <div>
@@ -816,55 +853,76 @@ function CityDashboard({
                       {stop?.name ?? 'Choose a stop'}
                       {live && mode === 'live' ? ' · Updated ' + clock(live.updatedAt) : ''}
                     </p>
+                    <a className="text-button" href="#nearby-stops">
+                      Change stop
+                    </a>
                   </div>
                   <button aria-label="Refresh arrivals" className="icon-button" onClick={refreshNow}>
                     <RefreshCw size={19} />
                   </button>
                 </div>
-                <div className="filters">
-                  <label>
-                    <span className="sr">Destination</span>
-                    <select
-                      aria-label="Destination"
-                      value={filter}
-                      onChange={(event) => setFilter(event.target.value)}
-                    >
-                      <option value="">Any destination</option>
-                      {[...new Set([...destinations, ...(filter ? [filter] : [])])].map((name) => (
-                        <option key={name}>{name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    <span className="sr">Recommendation preference</span>
-                    <select
-                      aria-label="Recommendation preference"
-                      value={prefs.recommendation}
-                      onChange={(event) =>
-                        updatePrefs({ ...prefs, recommendation: event.target.value as Preference })
-                      }
-                    >
-                      <option>Balanced</option>
-                      <option>Fastest arrival</option>
-                      <option>Best chance of a seat</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span className="sr">Route</span>
-                    <select
-                      aria-label="Route"
-                      value={routeFilter}
-                      onChange={(event) => setRouteFilter(event.target.value)}
-                    >
-                      <option value="">Any route</option>
-                      {[...new Set([...routes, ...(routeFilter ? [routeFilter] : [])])].map((route) => (
-                        <option value={route} key={route}>
-                          Route {route}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+                {now > 0 && stopId && !regionalOffline && (buses.length > 0 || !stale) && (
+                  <JourneyPlanner
+                    key={mode + ':' + stopId}
+                    city={city}
+                    mode={mode}
+                    stopId={stopId}
+                    buses={buses}
+                    occupancies={Object.fromEntries(
+                      choices.map((choice) => [choice.bus.id, choice.occupancy]),
+                    )}
+                    reports={mode === 'demo' ? localReports : reports}
+                    stale={stale}
+                    now={now}
+                  />
+                )}
+                <details className="board-filters">
+                  <summary>Filter departures</summary>
+                  <div className="filters">
+                    <label>
+                      <span className="sr">Destination</span>
+                      <select
+                        aria-label="Destination"
+                        value={filter}
+                        onChange={(event) => setFilter(event.target.value)}
+                      >
+                        <option value="">Any destination</option>
+                        {[...new Set([...destinations, ...(filter ? [filter] : [])])].map((name) => (
+                          <option key={name}>{name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      <span className="sr">Recommendation preference</span>
+                      <select
+                        aria-label="Recommendation preference"
+                        value={prefs.recommendation}
+                        onChange={(event) =>
+                          updatePrefs({ ...prefs, recommendation: event.target.value as Preference })
+                        }
+                      >
+                        <option>Balanced</option>
+                        <option>Fastest arrival</option>
+                        <option>Best chance of a seat</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span className="sr">Route</span>
+                      <select
+                        aria-label="Route"
+                        value={routeFilter}
+                        onChange={(event) => setRouteFilter(event.target.value)}
+                      >
+                        <option value="">Any route</option>
+                        {[...new Set([...routes, ...(routeFilter ? [routeFilter] : [])])].map((route) => (
+                          <option value={route} key={route}>
+                            Route {route}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </details>
                 {suggested && (
                   <div className="recommendation">
                     <span className="recommend-icon">
@@ -883,6 +941,7 @@ function CityDashboard({
                     </div>
                   </div>
                 )}
+                {!quickReport && reportStatus && <p role="status">{reportStatus}</p>}
                 <div aria-busy={loading} className="arrival-list">
                   {buses
                     .filter(
@@ -890,7 +949,7 @@ function CityDashboard({
                         (!filter || bus.destination === filter) &&
                         (!routeFilter || bus.route === routeFilter),
                     )
-                    .map(renderBus)}
+                    .map((bus, index) => renderBus(bus, index, true))}
                   {loading && buses.length === 0 && (
                     <p role="status" className="muted">
                       Loading arrivals…
@@ -907,7 +966,32 @@ function CityDashboard({
                     ))}
                 </div>
               </section>
+              <div>
+                {renderStops()}
+                {favourites.length > 0 && (
+                  <div className="panel small-panel">
+                    <h2>Favourites</h2>
+                    {favourites.slice(0, 4).map((item) => (
+                      <button key={item.key} className="chip" onClick={() => navigate('Favourites')}>
+                        <Heart size={14} />
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
+            {recent.length > 0 && (
+              <div className="recent">
+                <Clock3 size={15} />
+                <span>Recent searches</span>
+                {recent.map((item) => (
+                  <button key={item} onClick={() => search(item)}>
+                    {item}
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
         {detail && (
@@ -1006,7 +1090,7 @@ function CityDashboard({
                         bus.destination === detail.destination &&
                         bus.id !== detail.id,
                     )
-                    .map(renderBus)
+                    .map((bus, index) => renderBus(bus, index))
                 ) : (
                   <p className="muted">No matching alternative departures.</p>
                 )}
@@ -1076,7 +1160,7 @@ function CityDashboard({
                   fallbackCentre={centre}
                 />
                 <h2>{stop?.name ?? 'Select a stop'}</h2>
-                {buses.slice(0, 4).map(renderBus)}
+                {buses.slice(0, 4).map((bus, index) => renderBus(bus, index))}
               </div>
             </div>
           </section>
